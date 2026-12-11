@@ -2,6 +2,7 @@ import pickle
 import random
 import threading
 import numpy as np
+import pandas as pd
 
 import pytest
 from sklearn.base import clone
@@ -9,7 +10,12 @@ from datasetsforecast.m4 import M4, M4Info
 from joblib import cpu_count
 
 from mlforecast import MLForecast
-from mlforecast.lag_transforms import RollingMean, SeasonalRollingMean
+from mlforecast.lag_transforms import (
+    ExpandingMean,
+    ExponentiallyWeightedMean,
+    RollingMean,
+    SeasonalRollingMean,
+)
 import mlforecast.lgb_cv
 from mlforecast.lgb_cv import LightGBMCV
 from mlforecast.target_transforms import Differences, LocalStandardScaler
@@ -357,3 +363,40 @@ def test_lightgbmcv_non_feature_cols():
     fcst.fit(series, static_features=["static_0"], non_feature_cols=["static_0"])
     assert fcst.ts.features_order_ == cv.ts.features_order_
     assert fcst.predict(7).shape[0] == 35
+
+
+@pytest.mark.parametrize(
+    "lag_tfm",
+    [
+        ExpandingMean(),
+        ExponentiallyWeightedMean(alpha=0.5),
+        ExpandingMean(bucket_by=["static_0"]),
+    ],
+)
+def test_lightgbmcv_predict_stateful_lag_transforms(lag_tfm):
+    series = generate_daily_series(
+        5,
+        min_length=50,
+        max_length=100,
+        equal_ends=True,
+        n_static_features=1,
+        static_as_categorical=False,
+    )
+    lag_transforms = {1: [lag_tfm]}
+    cv = LightGBMCV(freq="D", lags=[1], lag_transforms=lag_transforms, num_threads=1)
+    cv.fit(
+        series,
+        n_windows=2,
+        h=7,
+        num_iterations=5,
+        params={"verbosity": -1},
+        verbose_eval=False,
+        static_features=["static_0"],
+    )
+    preds = cv.predict(7)
+    fcst = MLForecast(
+        models=[], freq="D", lags=[1], lag_transforms=lag_transforms, num_threads=1
+    )
+    fcst.fit(series, static_features=["static_0"])
+    expected = fcst.ts.predict(cv.cv_models_, horizon=7)
+    pd.testing.assert_frame_equal(preds, expected)

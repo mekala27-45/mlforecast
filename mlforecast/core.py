@@ -840,10 +840,31 @@ class TimeSeries:
 
     def _date_feature_output_names(self, feature: DateFeature) -> List[str]:
         name = _date_feature_name(feature)
+        frame_cols = getattr(self, "_date_feature_frame_cols", {}).get(name)
+        if frame_cols is not None:
+            return list(frame_cols)
         values = self._dummy_values(feature)
         if values is None:
             return [name]
         return [f"{name}_{v}" for v in values]
+
+    def _find_date_feature_frame_cols(self) -> Dict[str, List[str]]:
+        """Columns of the callable date features that return a pandas DataFrame.
+
+        `_compute_date_feature` expands such a frame into one feature per
+        column, so the feature names have to be known before the features
+        are computed. They're found by calling the function on the last dates.
+        """
+        frame_cols: Dict[str, List[str]] = {}
+        if not isinstance(self.last_dates, pd.Index):
+            return frame_cols
+        for feature in self.date_features:
+            if isinstance(feature, CalendarFeature) or not callable(feature):
+                continue
+            feat_vals = feature(self.last_dates)
+            if isinstance(feat_vals, pd.DataFrame):
+                frame_cols[feature.__name__] = list(feat_vals.columns)
+        return frame_cols
 
     @property
     def _dummy_date_sources(self) -> Set[str]:
@@ -1037,6 +1058,7 @@ class TimeSeries:
                     "over time. Please remove it from `static_features`."
                 )
         self.static_features_ = statics_on_ends
+        self._date_feature_frame_cols = self._find_date_feature_frame_cols()
         to_exclude = {*to_drop, *self._dummy_date_sources, *non_feature_cols}
         self.features_order_ = [c for c in df.columns if c not in to_exclude] + [
             f for f in self.features if f not in df.columns

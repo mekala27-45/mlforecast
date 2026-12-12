@@ -2466,6 +2466,46 @@ def test_predict_date_features_per_series(engine, equal_ends):
     np.testing.assert_array_equal(np.asarray(feats["day"]), expected)
 
 
+def _fourier_frame(dates):
+    t = np.asarray(dates.dayofyear)
+    return pd.DataFrame(
+        {"sin1": np.sin(2 * np.pi * t / 365), "cos1": np.cos(2 * np.pi * t / 365)}
+    )
+
+
+def sin1(dates):
+    return np.sin(2 * np.pi * np.asarray(dates.dayofyear) / 365)
+
+
+def cos1(dates):
+    return np.cos(2 * np.pi * np.asarray(dates.dayofyear) / 365)
+
+
+@pytest.mark.parametrize("max_horizon", [None, 3])
+def test_callable_date_feature_returning_dataframe(series, max_horizon):
+    # a callable date feature can return a DataFrame, which is expanded into
+    # one feature per column. fit and predict must use those columns, the
+    # same as passing one callable per column.
+    from mlforecast.forecast import MLForecast
+
+    def make_fcst(date_features):
+        return MLForecast(
+            models=[LinearRegression()],
+            freq="D",
+            lags=[1],
+            date_features=date_features,
+        )
+
+    statics = ["static_0", "static_1"]
+    fcst = make_fcst([_fourier_frame])
+    fcst.fit(series, static_features=statics, max_horizon=max_horizon)
+    expected_fcst = make_fcst([sin1, cos1])
+    expected_fcst.fit(series, static_features=statics, max_horizon=max_horizon)
+    assert fcst.ts.features == ["lag1", "sin1", "cos1"]
+    assert fcst.ts.features_order_ == expected_fcst.ts.features_order_
+    pd.testing.assert_frame_equal(fcst.predict(3), expected_fcst.predict(3))
+
+
 @pytest.mark.parametrize("engine", ["pandas", "polars"])
 def test_predict_warns_on_null_statics(engine):
     series = generate_daily_series(

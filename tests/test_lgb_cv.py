@@ -157,6 +157,34 @@ def _tiny_series():
     return generate_daily_series(5, min_length=50, max_length=100, equal_ends=True)
 
 
+@pytest.mark.parametrize(
+    "num_iterations, eval_every, expected_rounds",
+    [(25, 10, [10, 20, 25]), (5, 10, [5]), (20, 10, [10, 20])],
+)
+def test_lightgbmcv_num_iterations_is_max(num_iterations, eval_every, expected_rounds):
+    calls = iter(range(1000, 0, -1))
+
+    def decreasing_metric(*_):
+        # every evaluation improves, so the last one is the best iteration
+        return next(calls)
+
+    cv = LightGBMCV(freq="D", lags=[1, 2, 3], num_threads=1)
+    hist = cv.fit(
+        _tiny_series(),
+        n_windows=2,
+        h=7,
+        num_iterations=num_iterations,
+        eval_every=eval_every,
+        metric=decreasing_metric,
+        params={"verbosity": -1},
+        verbose_eval=False,
+    )
+    assert [r for r, _ in hist] == expected_rounds
+    assert cv.best_iteration_ == num_iterations
+    for bst in cv.cv_models_.values():
+        assert bst.current_iteration() == num_iterations
+
+
 def test_lightgbmcv_default_num_threads():
     assert LightGBMCV(freq="D").num_threads == cpu_count()
 

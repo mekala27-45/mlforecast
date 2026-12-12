@@ -542,13 +542,15 @@ class LightGBMCV:
         )
         hist = []
         for i in range(0, num_iterations, eval_every):
+            # the last evaluation can't go past num_iterations
+            n_iter = min(eval_every, num_iterations - i)
             metric_value = self.partial_fit(
-                eval_every,
+                n_iter,
                 before_predict_callback,
                 after_predict_callback,
                 weight_col=weight_col,
             )
-            rounds = eval_every + i
+            rounds = i + n_iter
             hist.append((rounds, metric_value))
             if verbose_eval:
                 print(f"[{rounds:,d}] {self.metric_name}: {metric_value:,f}")
@@ -557,7 +559,7 @@ class LightGBMCV:
                 break
         self.best_iteration_ = self.find_best_iter(hist, early_stopping_evals)
         print(f"Using best iteration: {self.best_iteration_:,}")
-        hist = hist[: self.best_iteration_ // eval_every]
+        hist = [(r, m) for r, m in hist if r <= self.best_iteration_]
         for _, bst, _ in self.items:
             bst.best_iteration = self.best_iteration_
 

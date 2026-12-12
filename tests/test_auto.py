@@ -21,6 +21,7 @@ from mlforecast.auto import (
     ridge_space,
 )
 from mlforecast.lag_transforms import ExpandingMean
+from mlforecast.utils import generate_daily_series
 
 from .conftest import assert_raises_with_message
 
@@ -137,6 +138,26 @@ def test_automlforecast_weight_col(weekly_data):
     assert not preds.empty
     fitted_vals = auto_mlf.forecast_fitted_values(level=[95])
     assert not fitted_vals.empty
+
+
+def test_automlforecast_weight_col_default_loss():
+    df = generate_daily_series(3, min_length=50, max_length=60, seed=0)
+    weighted = df.assign(weights=1.0)
+
+    def make_auto():
+        return AutoMLForecast(
+            models={"ridge": AutoRidge()},
+            freq="D",
+            init_config=lambda trial: {"lags": [1, 7]},  # noqa: ARG005
+        )
+
+    kwargs = dict(n_windows=2, h=5, num_samples=2)
+    auto_weighted = make_auto().fit(weighted, weight_col="weights", **kwargs)
+    auto_plain = make_auto().fit(df, **kwargs)
+    # unit weights change nothing, so the default loss gives the same SMAPE
+    assert auto_weighted.results_["ridge"].best_value == pytest.approx(
+        auto_plain.results_["ridge"].best_value
+    )
 
 
 def test_automlforecast_errors_and_warnings():

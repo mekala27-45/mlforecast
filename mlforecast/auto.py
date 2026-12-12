@@ -509,8 +509,9 @@ class AutoMLForecast:
                 min_value=df[target_col].min(),
             )
         if loss is None:
-
-            def loss(df, train_df):  # noqa: ARG001
+            # the objective passes `weight_col` when it's set, the default
+            # loss is the unweighted SMAPE
+            def loss(df, train_df, weight_col=None):  # noqa: ARG001
                 return smape(
                     df,
                     models=["model"],

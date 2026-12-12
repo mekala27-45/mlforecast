@@ -47,6 +47,66 @@ def test_offset_name_and_transform(grouped_array):
     )
     np.testing.assert_allclose(transformed, expected)
 
+def test_offset_of_combine(grouped_array):
+    offset = Offset(
+        Combine(RollingMean(window_size=5), ExpandingMean(), operator.sub), 2
+    )._set_core_tfm(1)
+    expected = Combine(
+        Offset(RollingMean(window_size=5), 2),
+        Offset(ExpandingMean(), 2),
+        operator.sub,
+    )._set_core_tfm(1)
+    assert offset._get_name(1) == expected._get_name(1)
+    np.testing.assert_allclose(
+        offset.transform(grouped_array), expected.transform(grouped_array)
+    )
+    np.testing.assert_allclose(
+        offset.update(grouped_array), expected.update(grouped_array)
+    )
+    assert len(offset._stateful_core_tfms()) == 1
+
+    offset.transform(grouped_array)
+    expected.transform(grouped_array)
+    idxs = np.array([0, 5, 10])
+    indptr = grouped_array.indptr
+    subset_ga = CoreGroupedArray(
+        np.concatenate([grouped_array.data[indptr[i] : indptr[i + 1]] for i in idxs]),
+        np.append(0, np.diff(indptr)[idxs].cumsum()).astype(indptr.dtype),
+    )
+    np.testing.assert_allclose(
+        offset.take(idxs).update(subset_ga), expected.take(idxs).update(subset_ga)
+    )
+    np.testing.assert_allclose(
+        Offset.stack([offset]).update(grouped_array),
+        expected.update(grouped_array),
+    )
+
+
+def test_offset_of_combine_forecast():
+    from sklearn.linear_model import LinearRegression
+
+    from mlforecast import MLForecast
+    from mlforecast.utils import generate_daily_series
+
+    series = generate_daily_series(3, min_length=40, max_length=50)
+    comb = Combine(RollingMean(window_size=3), ExpandingMean(), operator.sub)
+    fcst = MLForecast(
+        models=LinearRegression(),
+        freq="D",
+        lags=[1],
+        lag_transforms={1: [Offset(comb, 2)]},
+    )
+    expected_fcst = MLForecast(
+        models=LinearRegression(),
+        freq="D",
+        lags=[1],
+        lag_transforms={3: [comb]},
+    )
+    np.testing.assert_allclose(
+        fcst.fit(series).predict(5)["LinearRegression"],
+        expected_fcst.fit(series).predict(5)["LinearRegression"],
+    )
+
 def test_combine_name_and_transform(grouped_array):
     comb = Combine(Lag(1), Lag(2), operator.truediv)
     assert comb._get_name(1) == "lag1_truediv_lag2"
@@ -189,6 +249,7 @@ def test_combine_stack_behavioral(grouped_array):
     Offset(RollingMax(7), 2),
     Combine(RollingMean(5), Offset(RollingMean(5), 2), operator.truediv),
     Combine(Offset(RollingMean(5), 2), RollingMean(5), operator.truediv),
+    Offset(Combine(RollingMean(5), ExpandingMean(), operator.sub), 2),
 ])
 def test_transform_and_update_consistency(grouped_array, tfm):
     tfm._set_core_tfm(1)

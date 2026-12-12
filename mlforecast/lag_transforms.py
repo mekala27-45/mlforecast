@@ -743,8 +743,38 @@ class Offset(_BaseLagTransform):
                 "at least 1."
             )
         self.tfm = copy.deepcopy(self.tfm)._set_core_tfm(lag + self.n)
-        self._core_tfm = self.tfm._core_tfm
+        # a wrapper such as Combine keeps its core transforms in its children,
+        # so the work below is delegated to the inner transform
+        core = getattr(self.tfm, "_core_tfm", None)
+        if core is not None:
+            self._core_tfm = core
         return self
+
+    def transform(self, ga: CoreGroupedArray) -> np.ndarray:
+        return self.tfm.transform(ga)
+
+    def update(self, ga: CoreGroupedArray) -> np.ndarray:
+        return self.tfm.update(ga)
+
+    def take(self, idxs: np.ndarray) -> "Offset":
+        out = copy.deepcopy(self)
+        out.tfm = self.tfm.take(idxs)
+        core = getattr(out.tfm, "_core_tfm", None)
+        if core is not None:
+            out._core_tfm = core
+        return out
+
+    def _stateful_core_tfms(self) -> List[Any]:
+        return self.tfm._stateful_core_tfms()
+
+    @staticmethod
+    def stack(transforms: Sequence["Offset"]) -> "Offset":  # type: ignore[override]
+        out = copy.copy(transforms[0])
+        out.tfm = transforms[0].tfm.stack([tfm.tfm for tfm in transforms])
+        core = getattr(out.tfm, "_core_tfm", None)
+        if core is not None:
+            out._core_tfm = core
+        return out
 
     def _get_configured_lag(self) -> int:
         return self.tfm._get_configured_lag() - self.n

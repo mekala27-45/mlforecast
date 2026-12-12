@@ -1,9 +1,12 @@
+import operator
+
 import numpy as np
 import pandas as pd
 import polars as pl
+import pytest
 
 from mlforecast.feature_engineering import transform_exog
-from mlforecast.lag_transforms import ExpandingMean
+from mlforecast.lag_transforms import Combine, ExpandingMean, Offset, RollingMean
 from mlforecast.utils import generate_daily_series
 
 
@@ -63,3 +66,30 @@ def test_transform_exog_num_threads_minus_one():
 
     # Also verify resolved threads count
     # (we can't directly check this, but the above comparison proves it works correctly)
+
+
+@pytest.mark.parametrize(
+    "tfm",
+    [
+        RollingMean(window_size=2, global_=True),
+        ExpandingMean(bucket_by=["brand"]),
+        Offset(RollingMean(window_size=2, global_=True), n=1),
+        Combine(
+            RollingMean(window_size=2, global_=True),
+            ExpandingMean(global_=True),
+            operator.sub,
+        ),
+    ],
+)
+def test_transform_exog_rejects_pooled_lag_transforms(tfm):
+    # transform_exog computes every feature per serie, so a pooled transform
+    # would get its pooled name with the per serie values
+    df = pd.DataFrame(
+        {
+            "unique_id": np.repeat(["a", "b"], 4),
+            "ds": np.tile(np.arange(4), 2),
+            "price": np.arange(8, dtype=np.float64),
+        }
+    )
+    with pytest.raises(ValueError, match="pooled lag transforms"):
+        transform_exog(df, lag_transforms={1: [tfm]})

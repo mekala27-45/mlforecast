@@ -9,6 +9,7 @@ from utilsforecast.validation import validate_format
 
 from .core import Lags, LagTransforms, _parse_transforms
 from .grouped_array import GroupedArray
+from .lag_transforms import _BaseLagTransform
 from .utils import _resolve_num_threads
 
 
@@ -41,6 +42,18 @@ def transform_exog(
     if lag_transforms is None:
         lag_transforms = {}
     tfms = _parse_transforms(lags, lag_transforms)
+    # the features are computed per serie, so a pooled transform (or a wrapper
+    # holding one) would get its pooled name with the per serie values
+    pooled = [
+        name
+        for name, tfm in tfms.items()
+        if isinstance(tfm, _BaseLagTransform) and tfm._pooled_leaves()
+    ]
+    if pooled:
+        raise ValueError(
+            "transform_exog doesn't support pooled lag transforms (global_ or "
+            f"bucket_by), got: {pooled}."
+        )
     targets = [c for c in df.columns if c not in (id_col, time_col)]
     # this is just a dummy target because process_df requires one
     target_col = targets[0]

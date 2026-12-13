@@ -383,17 +383,14 @@ class AutoMLForecast:
                 }
             )
         if self.season_length != h:
-            candidate_lag_tfms.append(
-                {
-                    1: [ExponentiallyWeightedMean(0.9)],
-                    self.season_length: [
-                        RollingMean(window_size=self.season_length, min_samples=1),
-                    ],
-                    h: [
-                        RollingMean(window_size=self.season_length, min_samples=1),
-                    ],
-                }
-            )
+            # season_length or h can be 1, so the transforms of a shared lag
+            # are appended instead of replacing the earlier ones
+            lag_tfms: Dict[int, List[Any]] = {1: [ExponentiallyWeightedMean(0.9)]}
+            for lag in (self.season_length, h):
+                lag_tfms.setdefault(lag, []).append(
+                    RollingMean(window_size=self.season_length, min_samples=1)
+                )
+            candidate_lag_tfms.append(lag_tfms)
 
         # date features
         seasonality2date_features = {

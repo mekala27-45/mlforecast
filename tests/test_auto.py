@@ -158,6 +158,27 @@ def test_automlforecast_errors_and_warnings():
         )
 
 
+@pytest.mark.parametrize("season_length, h", [(7, 1), (1, 5), (7, 3)])
+def test_seasonality_based_config_keeps_lag_transforms_of_shared_lags(season_length, h):
+    automl = AutoMLForecast(models=[AutoRidge()], freq="D", season_length=season_length)
+    config = automl._seasonality_based_config(h=h, min_samples=200, min_value=1.0)
+    n_candidates = 3 if season_length == 1 else 4
+    params = {
+        "target_transforms_idx": 0,
+        "lags_idx": 0,
+        "lag_transforms_idx": n_candidates - 1,
+        "use_date_features": 0,
+    }
+    lag_tfms = config(optuna.trial.FixedTrial(params))["lag_transforms"]
+    # one EWM at lag 1, plus a rolling mean at season_length and another at h
+    names = sorted(
+        type(tfm).__name__ + str(lag) for lag, tfms in lag_tfms.items() for tfm in tfms
+    )
+    assert names == sorted(
+        ["ExponentiallyWeightedMean1", f"RollingMean{season_length}", f"RollingMean{h}"]
+    )
+
+
 def test_polars_input_compatibility(weekly_data):
     train, _, info = weekly_data
     h = info.horizon

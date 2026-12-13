@@ -81,6 +81,17 @@ def test_name_models_with_duplicates():
     assert actual == expected
 
 
+# generated suffix collides with a name already in the list
+def test_name_models_suffix_collision():
+    names = ["a", "a", "a2"]
+    actual = _name_models(names)
+    assert actual == ["a", "a3", "a2"]
+    names = ["a", "a2", "a", "a2", "a"]
+    actual = _name_models(names)
+    assert actual[:2] == ["a", "a2"]
+    assert len(set(actual)) == len(names)
+
+
 # no duplicates
 def test_name_models_without_duplicates():
     names = ["a", "b", "c"]

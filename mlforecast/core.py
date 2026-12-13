@@ -135,15 +135,21 @@ def _name_models(current_names):
         return []
     if max(ctr.values()) < 2:
         return current_names
-    names = current_names.copy()
-    for i, x in enumerate(reversed(current_names), start=1):
-        count = ctr[x]
-        if count > 1:
-            name = f"{x}{count}"
-            ctr[x] -= 1
-        else:
-            name = x
-        names[-i] = name
+    names = []
+    taken = set(current_names)
+    seen: Counter = Counter()
+    for x in current_names:
+        seen[x] += 1
+        if seen[x] == 1:
+            names.append(x)
+            continue
+        # skip suffixes that are already used by another model name
+        suffix = seen[x]
+        while f"{x}{suffix}" in taken:
+            suffix += 1
+        name = f"{x}{suffix}"
+        taken.add(name)
+        names.append(name)
     return names
 
 

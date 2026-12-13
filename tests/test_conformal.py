@@ -144,6 +144,12 @@ def test_prediction_intervals_method_validation():
         PredictionIntervals(method="weighted_conformal_error")
 
 
+@pytest.mark.parametrize("h", [0, -1])
+def test_prediction_intervals_h_validation(h):
+    with pytest.raises(ValueError, match="h must be at least 1"):
+        PredictionIntervals(h=h)
+
+
 def test_scale_alignment_scale_estimator_validation():
     ScaleAlignment(scale_estimator="std")
     with pytest.raises(ValueError, match="scale_estimator must be 'mad' or 'std'"):

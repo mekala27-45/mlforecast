@@ -109,6 +109,8 @@ class PredictionIntervals:
             raise ValueError(
                 "You need at least two windows to compute conformal intervals"
             )
+        if h < 1:
+            raise ValueError("h must be at least 1 to compute conformal intervals")
         allowed_methods = ["conformal_error", "conformal_distribution"]
         if method not in allowed_methods:
             raise ValueError(f"method must be one of {allowed_methods}")

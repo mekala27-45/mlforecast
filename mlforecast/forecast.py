@@ -939,9 +939,16 @@ class MLForecast:
         if weight_col is not None:
             x_cols = [weight_col, *x_cols]
         X = prep[x_cols]
-        targets = [c for c in prep.columns if re.match(rf"^{target_col}\d*$", c)]
-        if len(targets) == 1:
-            targets = targets[0]
+        # name the targets instead of matching them, so that a target with regex
+        # characters or another column that starts with its name works
+        max_horizon = self.ts.max_horizon
+        targets: Union[str, List[str]]
+        if max_horizon is None:
+            targets = target_col
+        elif max_horizon == 1:
+            targets = f"{target_col}0"
+        else:
+            targets = [f"{target_col}{i}" for i in range(max_horizon)]
         y = prep[targets].to_numpy()
         return X, y
 

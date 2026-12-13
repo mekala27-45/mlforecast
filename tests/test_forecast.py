@@ -157,6 +157,49 @@ def test_fitted_target(fcst2, setup_forecast_data):
         )
 
 
+@pytest.mark.parametrize("max_horizon", [None, 3])
+@pytest.mark.parametrize(
+    "target_col, static_col",
+    [("y (kWh)", "static_0"), ("y+", "static_0"), ("sales", "sales7")],
+)
+def test_fitted_values_target_col_name(max_horizon, target_col, static_col):
+    # the targets used to be found with a regex built from the target name, which
+    # broke with regex characters or another column named like the target
+    df = generate_daily_series(3, min_length=60, max_length=80, n_static_features=1)
+    renamed = df.rename(columns={"y": target_col, "static_0": static_col})
+    h = max_horizon or 1
+
+    def fitted_values(data, target, static):
+        fcst = MLForecast(models=[LinearRegression()], freq="D", lags=[1, 7])
+        fcst.fit(
+            data,
+            target_col=target,
+            static_features=[static],
+            fitted=True,
+            max_horizon=max_horizon,
+        )
+        fitted = pd.concat(
+            [fcst.forecast_fitted_values(h=i) for i in range(1, h + 1)],
+            ignore_index=True,
+        )
+        cv = fcst.cross_validation(
+            data,
+            n_windows=2,
+            h=h,
+            target_col=target,
+            static_features=[static],
+            max_horizon=max_horizon,
+            refit=False,
+            fitted=True,
+        )
+        return fitted, fcst.cross_validation_fitted_values(), cv
+
+    expected = fitted_values(df, "y", "static_0")
+    actual = fitted_values(renamed, target_col, static_col)
+    for exp, act in zip(expected, actual):
+        pd.testing.assert_frame_equal(act.rename(columns={target_col: "y"}), exp)
+
+
 def test_recursive_forecast_fitted_values_on_demand_h():
     df = generate_daily_series(2, min_length=50, max_length=50)
     fcst = MLForecast(

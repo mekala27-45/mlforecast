@@ -912,15 +912,17 @@ class MLForecast:
                 c for c in df.columns if c not in (self.ts.id_col, self.ts.time_col)
             ]
             id_counts = ufp.counts_by_id(df, self.ts.id_col)
-            sizes = id_counts["counts"].to_numpy().astype(np.int64)
+            # one group per serie seen at fit, so that each one is inverted with
+            # its own statistics. a serie can have no rows here, e.g. when it
+            # was dropped or when it's too short to reach a direct horizon.
+            present = np.isin(
+                np.asarray(self.ts.uids), id_counts[self.ts.id_col].to_numpy()
+            )
+            sizes = np.zeros(present.size, dtype=np.int64)
+            sizes[present] = id_counts["counts"].to_numpy()
             indptr = np.append(0, sizes.cumsum())
         for tfm in self.ts.target_transforms[::-1]:
             if isinstance(tfm, _BaseGroupedArrayTargetTransform):
-                if self.ts._dropped_series is not None:
-                    idxs = np.delete(
-                        np.arange(self.ts.ga.n_groups), self.ts._dropped_series
-                    )
-                    tfm = tfm.take(idxs)
                 for col in model_cols:
                     ga = GroupedArray(df[col].to_numpy(), indptr)
                     ga = tfm.inverse_transform_fitted(ga)

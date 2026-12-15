@@ -365,6 +365,51 @@ def test_direct_forecast_fitted_values_h_filter():
         fcst.forecast_fitted_values(h=4)
 
 
+@pytest.mark.parametrize("engine", ["pandas", "polars"])
+@pytest.mark.parametrize(
+    "target_transforms",
+    [
+        [LocalStandardScaler()],
+        [Differences([1])],
+        [Differences([1]), LocalStandardScaler()],
+    ],
+)
+def test_direct_fitted_values_series_shorter_than_horizon(engine, target_transforms):
+    # serie "b" has 5 training rows, so it has no target for the last horizons
+    rng = np.random.default_rng(0)
+    parts = []
+    for uid, n_obs, level in [("a", 30, 0.0), ("b", 6, 1000.0), ("c", 25, 50.0)]:
+        parts.append(
+            pd.DataFrame(
+                {
+                    "unique_id": uid,
+                    "ds": pd.date_range("2020-01-01", periods=n_obs, freq="D"),
+                    "y": level + rng.normal(size=n_obs).cumsum(),
+                }
+            )
+        )
+    df = pd.concat(parts, ignore_index=True)
+    fit_df = df if engine == "pandas" else pl.from_pandas(df)
+    fcst = MLForecast(
+        models=LinearRegression(),
+        freq="D" if engine == "pandas" else "1d",
+        lags=[1],
+        target_transforms=target_transforms,
+    )
+    fcst.fit(fit_df, fitted=True, max_horizon=7)
+    for h in range(1, 8):
+        fitted = fcst.forecast_fitted_values(h=h)
+        if engine == "polars":
+            fitted = fitted.to_pandas()
+        assert fitted["LinearRegression"].notna().all()
+        # each row's target is h - 1 steps after its timestamp
+        fitted["ds"] = fitted["ds"] + pd.Timedelta(days=h - 1)
+        merged = fitted.merge(df, on=["unique_id", "ds"], suffixes=("", "_orig"))
+        assert len(merged) == len(fitted)
+        np.testing.assert_allclose(merged["y"], merged["y_orig"])
+    assert set(fcst.forecast_fitted_values(h=7)["unique_id"]) == {"a", "c"}
+
+
 def test_direct_forecast_fitted_values_requires_h_metadata():
     df = generate_daily_series(2, min_length=40, max_length=40)
     fcst = MLForecast(

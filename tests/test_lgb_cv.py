@@ -300,6 +300,24 @@ def test_lightgbmcv_categorical_feature(tmp_path):
         assert _categories(fcst.models_["LGBMRegressor"].booster_, "dayofweek") == []
 
 
+@pytest.mark.parametrize(
+    "n_windows, step_size, match",
+    [
+        (0, None, "`n_windows` must be a positive integer, got 0"),
+        (-1, None, "`n_windows` must be a positive integer, got -1"),
+        (2, 0, "`step_size` must be a positive integer, got 0"),
+        (2, -1, "`step_size` must be a positive integer, got -1"),
+    ],
+)
+def test_lightgbmcv_invalid_windows(n_windows, step_size, match):
+    series = generate_daily_series(2, min_length=30, max_length=30)
+    cv = LightGBMCV(freq="D", lags=[1])
+    with pytest.raises(ValueError, match=match):
+        cv.setup(series, n_windows=n_windows, h=3, step_size=step_size)
+    with pytest.raises(ValueError, match=match):
+        cv.fit(series, n_windows=n_windows, h=3, step_size=step_size)
+
+
 def test_lightgbmcv_trains_on_features_order():
     series = generate_daily_series(
         5,

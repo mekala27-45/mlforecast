@@ -234,6 +234,14 @@ class LightGBMCV:
         Returns:
             (LightGBMCV): CV object with internal data structures for partial_fit.
         """
+        if n_windows < 1:
+            raise ValueError(
+                f"`n_windows` must be a positive integer, got {n_windows}."
+            )
+        if step_size is not None and step_size < 1:
+            raise ValueError(
+                f"`step_size` must be a positive integer, got {step_size}."
+            )
         _validate_no_null_times(df, time_col)
         if weights is None:
             self.weights = np.full(n_windows, 1 / n_windows)

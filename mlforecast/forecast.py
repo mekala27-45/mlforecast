@@ -115,6 +115,11 @@ def _check_scores_horizon(cs_h: int, h: int, fix_h: str) -> None:
         )
 
 
+def _check_refit(refit: Union[bool, int]) -> None:
+    if refit < 0:
+        raise ValueError(f"`refit` must be a bool or a positive integer, got {refit}.")
+
+
 def _check_out_of_sample(
     cutoffs: DataFrame, train_ends: DataFrame, id_col: str
 ) -> None:
@@ -1991,6 +1996,7 @@ class MLForecast:
         if validate_data:
             self._validate_data(df, id_col, time_col)
 
+        _check_refit(refit)
         results = []
         cv_models = []
         cv_fitted_values = []

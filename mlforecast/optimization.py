@@ -12,6 +12,7 @@ from sklearn.base import BaseEstimator, clone
 from utilsforecast.compat import DataFrame
 
 from . import MLForecast
+from .forecast import _check_refit
 from .compat import CatBoostRegressor
 from .core import Freq
 from ._warnings import _warn
@@ -89,6 +90,7 @@ def mlforecast_objective(
     Returns:
         (Callable[[optuna.Trial], float]): optuna objective function
     """
+    _check_refit(refit)
 
     def objective(trial: optuna.Trial) -> float:
         config = copy.deepcopy(config_fn(trial))

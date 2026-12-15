@@ -62,6 +62,21 @@ class DummyCatBoostRegressor(BaseEstimator):
         return [self.mean_] * len(X)
 
 
+def test_mlforecast_objective_rejects_negative_refit():
+    series = generate_daily_series(2, min_length=30, max_length=30)
+    with pytest.raises(ValueError, match="`refit` must be a bool or a positive"):
+        mlforecast_objective(
+            df=series,
+            config_fn=lambda trial: {},  # noqa: ARG005
+            loss=lambda df, train_df: 0.0,  # noqa: ARG005
+            model=lgb.LGBMRegressor(verbosity=-1),
+            freq="D",
+            n_windows=4,
+            h=2,
+            refit=-1,
+        )
+
+
 def test_mlforecast_objective_passes_only_categorical_static_features_to_catboost(
     monkeypatch,
 ):

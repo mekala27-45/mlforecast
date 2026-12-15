@@ -565,6 +565,14 @@ def test_refit(setup_forecast_data):
         assert len(fcst.cv_models_) == expected_models
 
 
+@pytest.mark.parametrize("refit", [-1, -2])
+def test_cv_rejects_negative_refit(refit):
+    series = generate_daily_series(2, min_length=30, max_length=30)
+    fcst = MLForecast(models=LinearRegression(), freq="D", lags=[1])
+    with pytest.raises(ValueError, match="`refit` must be a bool or a positive"):
+        fcst.cross_validation(series, n_windows=4, h=2, refit=refit)
+
+
 def test_cv_no_refit(setup_forecast_data):
     _, train, _ = setup_forecast_data
 

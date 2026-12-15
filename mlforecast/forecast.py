@@ -901,7 +901,9 @@ class MLForecast:
             cv_results, list(self.models.keys()), target_col
         )
 
-    def _invert_transforms_fitted(self, df: DFType) -> DFType:
+    def _invert_transforms_fitted(
+        self, df: DFType, offsets: Optional[np.ndarray] = None
+    ) -> DFType:
         if self.ts.target_transforms is None:
             return df
         if any(
@@ -923,7 +925,10 @@ class MLForecast:
                     tfm = tfm.take(idxs)
                 for col in model_cols:
                     ga = GroupedArray(df[col].to_numpy(), indptr)
-                    ga = tfm.inverse_transform_fitted(ga)
+                    if offsets is None:
+                        ga = tfm.inverse_transform_fitted(ga)
+                    else:
+                        ga = tfm.inverse_transform_fitted(ga, offsets)
                     df = ufp.assign_columns(df, col, ga.data)
             else:
                 df = tfm.inverse_transform(df)
@@ -963,18 +968,22 @@ class MLForecast:
             else:
                 X = ufp.drop_columns(X, weight_col)
         base = ufp.copy_if_pandas(base, deep=False)
+        # position of each row in its serie, set by the preprocessing
+        offsets = getattr(self.ts, "_fitted_offsets", None)
         sort_idxs = ufp.maybe_compute_sort_indices(base, id_col, time_col)
         if sort_idxs is not None:
             base = ufp.take_rows(base, sort_idxs)
             X = ufp.take_rows(X, sort_idxs)
             y = y[sort_idxs]
+            if offsets is not None:
+                offsets = offsets[sort_idxs]
         if max_horizon is None:
             fitted_values = ufp.assign_columns(base, target_col, y)
             for name, model in self.models_.items():
                 assert not isinstance(model, dict)  # mypy
                 preds = model.predict(X)
                 fitted_values = ufp.assign_columns(fitted_values, name, preds)
-            fitted_values = self._invert_transforms_fitted(fitted_values)
+            fitted_values = self._invert_transforms_fitted(fitted_values, offsets)
         else:
             # Use the passed y array which has shape (n_rows, max_horizon)
             # y was already extracted from prep by _extract_X_y and contains expanded targets
@@ -1104,7 +1113,9 @@ class MLForecast:
                 _, keep_mask = horizon_cache[h]
                 horizon_df = ufp.filter_with_mask(horizon_df, keep_mask)
                 horizon_df = ufp.copy_if_pandas(horizon_df, deep=True)
-                horizon_df = self._invert_transforms_fitted(horizon_df)
+                # the target of horizon h is h steps after the row
+                horizon_offsets = None if offsets is None else offsets[keep_mask] + h
+                horizon_df = self._invert_transforms_fitted(horizon_df, horizon_offsets)
                 horizon_df = ufp.assign_columns(horizon_df, "h", np.int64(h + 1))
                 horizon_fitted_values[h] = horizon_df
             fitted_values = ufp.vertical_concat(
@@ -1116,6 +1127,7 @@ class MLForecast:
                     tfm.store_fitted = False
                 if hasattr(tfm, "fitted_"):
                     tfm.fitted_ = []
+        self.ts._fitted_offsets = None
         return fitted_values
 
     def _compute_recursive_fitted_values_on_demand(

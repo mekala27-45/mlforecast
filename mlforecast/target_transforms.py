@@ -99,7 +99,11 @@ class _BaseGroupedArrayTargetTransform(abc.ABC):
     @abc.abstractmethod
     def inverse_transform(self, ga: GroupedArray) -> GroupedArray: ...
 
-    def inverse_transform_fitted(self, ga: GroupedArray) -> GroupedArray:
+    def inverse_transform_fitted(
+        self,
+        ga: GroupedArray,
+        offsets: Optional[np.ndarray] = None,  # noqa: ARG002
+    ) -> GroupedArray:
         return self.inverse_transform(ga)
 
     @abc.abstractmethod
@@ -114,6 +118,25 @@ class _BaseGroupedArrayTargetTransform(abc.ABC):
         out = copy.deepcopy(first_scaler)
         out.scaler_ = core_scaler.stack([sc.scaler_ for sc in scalers])
         return out
+
+
+def _fitted_rows(
+    values: np.ndarray,
+    fitted_indptr: np.ndarray,
+    indptr: np.ndarray,
+    offsets: Optional[np.ndarray],
+) -> np.ndarray:
+    """Take the rows of `values`, laid out like the stored series, that match `indptr`.
+
+    `offsets` are the positions of the rows in their serie. Without them the
+    rows are taken to be the last ones of each serie.
+    """
+    if offsets is not None:
+        starts = np.repeat(fitted_indptr[:-1], np.diff(indptr))
+        return values[starts + offsets]
+    if values.size > indptr[-1]:
+        return CoreGroupedArray(values, fitted_indptr)._tails(indptr)
+    return values
 
 
 class Differences(_BaseGroupedArrayTargetTransform):
@@ -166,15 +189,17 @@ class Differences(_BaseGroupedArrayTargetTransform):
             core_ga = core_ga._with_data(transformed)
         return GroupedArray(transformed, ga.indptr)
 
-    def inverse_transform_fitted(self, ga: GroupedArray) -> GroupedArray:
+    def inverse_transform_fitted(
+        self, ga: GroupedArray, offsets: Optional[np.ndarray] = None
+    ) -> GroupedArray:
         if self.fitted_[0].size < ga.data.size:
             raise ValueError("fitted differences are smaller than provided target.")
+        assert self.fitted_indptr_ is not None
         transformed = ga.data
         for d, fitted in zip(reversed(self.differences), reversed(self.fitted_)):
             fitted_ga = CoreGroupedArray(fitted, self.fitted_indptr_)
             adds = fitted_ga._lag(d)
-            if adds.size > ga.data.size:
-                adds = CoreGroupedArray(adds, self.fitted_indptr_)._tails(ga.indptr)
+            adds = _fitted_rows(adds, self.fitted_indptr_, ga.indptr, offsets)
             transformed = transformed + adds
         return GroupedArray(transformed, ga.indptr)
 
@@ -283,7 +308,9 @@ class AutoDifferences(_BaseGroupedArrayTargetTransform):
         core_ga = CoreGroupedArray(ga.data, ga.indptr, self.num_threads)
         return GroupedArray(self.scaler_.inverse_transform(core_ga), ga.indptr)
 
-    def inverse_transform_fitted(self, ga: GroupedArray) -> GroupedArray:
+    def inverse_transform_fitted(
+        self, ga: GroupedArray, offsets: Optional[np.ndarray] = None
+    ) -> GroupedArray:
         """Inverse transform fitted values.
 
         Reverses the differencing transformation by reconstructing the original
@@ -292,6 +319,8 @@ class AutoDifferences(_BaseGroupedArrayTargetTransform):
 
         Args:
             ga: GroupedArray containing the differenced fitted values.
+            offsets: Position of each value in its serie. If None, the values
+                are taken to be the last ones of each serie.
 
         Returns:
             GroupedArray with fitted values in the original scale.
@@ -321,8 +350,7 @@ class AutoDifferences(_BaseGroupedArrayTargetTransform):
                 else:
                     adds[start : start + d] = np.nan
                     adds[start + d : end] = fitted[start : end - d]
-            if adds.size > ga.data.size:
-                adds = CoreGroupedArray(adds, self.fitted_indptr_)._tails(ga.indptr)
+            adds = _fitted_rows(adds, self.fitted_indptr_, ga.indptr, offsets)
             transformed = transformed + adds
         return GroupedArray(transformed, ga.indptr)
 

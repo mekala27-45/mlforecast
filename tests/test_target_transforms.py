@@ -247,6 +247,30 @@ def test_autodifferences_restored_multiple_series(max_diffs):
     np.testing.assert_allclose(restored.data, ga.data[keep_mask])
 
 
+@pytest.mark.parametrize(
+    "tfm",
+    [Differences([1, 2]), AutoDifferences(2)],
+    ids=["differences", "auto_differences"],
+)
+def test_restored_with_rows_dropped_inside_series(tfm):
+    """inverse_transform_fitted uses the position of each value in its serie."""
+    rng = np.random.default_rng(0)
+    indptr = np.array([0, 30, 55])
+    ga = GroupedArray(rng.normal(size=55).cumsum() ** 2, indptr)
+    tfm.store_fitted = True
+    transformed = tfm.fit_transform(ga)
+    keep_mask = ~np.isnan(transformed.data)
+    # drop some rows in the middle of each serie
+    keep_mask[[10, 11, 20, 40, 41]] = False
+    offsets = np.arange(55) - np.repeat(indptr[:-1], np.diff(indptr))
+    sizes = [keep_mask[s:e].sum() for s, e in zip(indptr[:-1], indptr[1:])]
+    transformed_dropna = GroupedArray(
+        transformed.data[keep_mask], np.append(0, np.cumsum(sizes))
+    )
+    restored = tfm.inverse_transform_fitted(transformed_dropna, offsets[keep_mask])
+    np.testing.assert_allclose(restored.data, ga.data[keep_mask])
+
+
 def test_autoseasonaldifferences():
     sc = AutoSeasonalDifferences(season_length=5, max_diffs=1)
     ga = GroupedArray(np.arange(5)[np.arange(10) % 5], np.array([0, 10]))

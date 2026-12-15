@@ -1307,6 +1307,21 @@ class TimeSeries:
             # we always want to drop rows with nulls in the target
             keep_rows = ~target_nulls
 
+        # position of each kept row in its serie, which the target transforms
+        # that store the fitted values need to restore them, since the rows
+        # dropped above can be anywhere in the serie
+        self._fitted_offsets: Optional[np.ndarray] = None
+        if any(
+            getattr(tfm, "store_fitted", False) for tfm in self.target_transforms or ()
+        ):
+            sizes = np.diff(self.ga.indptr)
+            offsets = np.subtract(
+                np.arange(self.ga.data.size), np.repeat(self.ga.indptr[:-1], sizes)
+            )
+            if self._restore_idxs is not None:
+                offsets = offsets[self._restore_idxs]
+            self._fitted_offsets = offsets[keep_rows]
+
         df_cols = set(df.columns)
         date_features = [
             f

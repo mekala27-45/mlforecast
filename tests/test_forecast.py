@@ -25,7 +25,11 @@ from mlforecast.lag_transforms import (
     RollingMean,
 )
 from mlforecast.lgb_cv import LightGBMCV
-from mlforecast.target_transforms import Differences, LocalStandardScaler
+from mlforecast.target_transforms import (
+    AutoDifferences,
+    Differences,
+    LocalStandardScaler,
+)
 from mlforecast.utils import (
     PredictionIntervals,
     Recalibration,
@@ -3210,6 +3214,68 @@ def test_forecast_fitted_values_skips_origins_with_nan_steps():
     np.testing.assert_allclose(
         preds["LinearRegression"].iloc[-1], last["LinearRegression"]
     )
+
+
+@pytest.mark.parametrize("engine", ["pandas", "polars"])
+@pytest.mark.parametrize("max_horizon", [None, 3])
+@pytest.mark.parametrize(
+    "target_transforms",
+    [
+        [Differences([1])],
+        [AutoDifferences(1)],
+        [LocalStandardScaler(), Differences([1, 2])],
+    ],
+    ids=["differences", "auto_differences", "scaler_and_differences"],
+)
+def test_fitted_target_with_rows_dropped_inside_series(
+    engine, max_horizon, target_transforms
+):
+    # promo=1 rows only get a rolling mean after 3 of them, so dropna removes
+    # rows in the middle of each serie and not only at its start
+    rng = np.random.default_rng(0)
+    rows = []
+    for uid, n in [("s0", 37), ("s1", 40)]:
+        promo = np.zeros(n, dtype=int)
+        promo[::5] = 1
+        rows.append(
+            pd.DataFrame(
+                {
+                    "unique_id": uid,
+                    "ds": pd.date_range(end="2024-03-01", periods=n, freq="D"),
+                    "y": 10 + rng.normal(size=n).cumsum(),
+                    "promo": promo,
+                }
+            )
+        )
+    df = pd.concat(rows, ignore_index=True)
+    if engine == "polars":
+        df = pl.from_pandas(df)
+    freq = "1d" if engine == "polars" else "D"
+
+    def fitted_values(tfms):
+        fcst = MLForecast(
+            models=LinearRegression(),
+            freq=freq,
+            lags=[1],
+            lag_transforms={1: [RollingMean(3, bucket_by=["unique_id", "promo"])]},
+            target_transforms=tfms,
+        )
+        fcst.fit(df, static_features=[], fitted=True, max_horizon=max_horizon)
+        res = [
+            fcst.forecast_fitted_values(h=h) for h in range(1, (max_horizon or 1) + 1)
+        ]
+        if engine == "polars":
+            res = [r.to_pandas() for r in res]
+        res = pd.concat(res).set_index(["unique_id", "ds", "h"])["y"]
+        return res.sort_index()
+
+    expected = fitted_values(None)
+    restored = fitted_values(target_transforms)
+    # every serie has a gap in its fitted values
+    ds = restored.xs(1, level="h").reset_index().groupby("unique_id")["ds"]
+    span = (ds.max() - ds.min()).dt.days + 1
+    assert (ds.size() < span).all()
+    pd.testing.assert_series_equal(restored, expected.loc[restored.index])
 
 
 @pytest.mark.parametrize(

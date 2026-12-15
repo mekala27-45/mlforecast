@@ -1666,6 +1666,29 @@ def test_horizons_duplicate_handling():
     assert set(fcst.models_["LinearRegression"].keys()) == {6, 13}
 
 
+@pytest.mark.parametrize("horizon_kwargs", [{"max_horizon": 3}, {"horizons": [3]}])
+def test_direct_column_named_like_horizon_target(horizon_kwargs):
+    """A column named like a horizon's target used to be overwritten by it."""
+    rng = np.random.default_rng(0)
+    n = 30
+    df = pd.DataFrame(
+        {
+            "unique_id": "a",
+            "ds": np.arange(n),
+            "y": rng.normal(size=n).cumsum(),
+            "y1": rng.normal(size=n),
+        }
+    )
+    fcst = MLForecast(models=[LinearRegression()], freq=1, lags=[1])
+    with pytest.raises(ValueError, match=r"\['y1'\] clash with the names"):
+        fcst.preprocess(df, static_features=[], **horizon_kwargs)
+    with pytest.raises(ValueError, match=r"\['y1'\] clash with the names"):
+        fcst.fit(df, static_features=[], **horizon_kwargs)
+    # the targets aren't columns of X here, so nothing is overwritten
+    X, _ = fcst.preprocess(df, static_features=[], return_X_y=True, **horizon_kwargs)
+    np.testing.assert_array_equal(X["y1"], df["y1"].iloc[X.index])
+
+
 def test_horizons_prediction():
     """Test that predict(h=14) with horizons=[7, 14] works correctly."""
     df = generate_daily_series(10, min_length=50, max_length=100)

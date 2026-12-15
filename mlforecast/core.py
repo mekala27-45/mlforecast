@@ -1268,6 +1268,20 @@ class TimeSeries:
         self._horizons, effective_max_horizon = _validate_horizon_params(
             max_horizon, horizons
         )
+        if effective_max_horizon is not None and not return_X_y:
+            # the target of each horizon is added as one of these columns, so a
+            # column of `df` with the same name would be overwritten by it
+            target_names = {
+                f"{self.target_col}{i}" for i in range(effective_max_horizon)
+            }
+            clashes = [c for c in df.columns if c in target_names]
+            if clashes:
+                raise ValueError(
+                    f"The columns {clashes} clash with the names of the targets of "
+                    f"each horizon ('{self.target_col}0' to "
+                    f"'{self.target_col}{effective_max_horizon - 1}'). "
+                    "Please rename them."
+                )
 
         # we need to compute all transformations in case they save state
         features = self._compute_transforms(

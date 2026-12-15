@@ -4,6 +4,7 @@ __all__ = ["SaveFeatures"]
 from utilsforecast.compat import DataFrame
 from utilsforecast.processing import (
     assign_columns,
+    copy_if_pandas,
     drop_index_if_pandas,
     vertical_concat,
 )
@@ -34,7 +35,11 @@ class SaveFeatures:
                 "Call `predict` using this callback as before_predict_callback"
             )
         if with_step:
-            dfs = [assign_columns(df, "step", i) for i, df in enumerate(self._inputs)]
+            # copy so that the saved inputs don't get the step column
+            dfs = [
+                assign_columns(copy_if_pandas(df, deep=False), "step", i)
+                for i, df in enumerate(self._inputs)
+            ]
         else:
             dfs = self._inputs
         res = vertical_concat(dfs, match_categories=False)

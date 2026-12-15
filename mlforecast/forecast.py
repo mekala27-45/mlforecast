@@ -101,6 +101,13 @@ _REFIT_FIX_H = (
 )
 
 
+def _check_cv_windows(n_windows: int, step_size: Optional[int]) -> None:
+    if n_windows < 1:
+        raise ValueError(f"`n_windows` must be a positive integer, got {n_windows}.")
+    if step_size is not None and step_size < 1:
+        raise ValueError(f"`step_size` must be a positive integer, got {step_size}.")
+
+
 def _check_scores_horizon(cs_h: int, h: int, fix_h: str) -> None:
     if cs_h != 1 and cs_h < h:
         raise ValueError(
@@ -1986,6 +1993,7 @@ class MLForecast:
         Returns:
             pandas or polars DataFrame: Predictions for each window with the series id, timestamp, last train date, target value and predictions from each model.
         """
+        _check_cv_windows(n_windows, step_size)
         _validate_no_null_times(df, time_col)
         # Run data validations once on full dataset if requested
         if validate_data:

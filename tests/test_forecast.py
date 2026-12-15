@@ -920,6 +920,25 @@ def test_short_series_in_cv():
         )
 
 
+@pytest.mark.parametrize(
+    "n_windows, step_size, param",
+    [
+        (0, None, "n_windows"),
+        (-1, None, "n_windows"),
+        (3, 0, "step_size"),
+        (3, -1, "step_size"),
+    ],
+)
+def test_cv_rejects_non_positive_windows(n_windows, step_size, param):
+    series = generate_daily_series(1, min_length=50, max_length=50)
+    fcst = MLForecast(models=[LinearRegression()], freq="D", lags=[1, 2])
+    fcst.fit(series)
+    with pytest.raises(ValueError, match=f"`{param}` must be a positive integer"):
+        fcst.cross_validation(series, n_windows=n_windows, h=2, step_size=step_size)
+    # the models of the previous fit are kept
+    assert hasattr(fcst, "models_")
+
+
 @pytest.fixture
 def polars_pandas_test_data():
     """Generate test data for polars/pandas compatibility tests."""

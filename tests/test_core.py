@@ -2140,6 +2140,22 @@ def test_short_series_exception():
     assert "are too short for the 'Differences' transformation" in str(exec.value)
 
 
+@pytest.mark.parametrize("engine", ["pandas", "polars"])
+def test_short_series_exception_names_the_series(engine):
+    series = pd.DataFrame(
+        {
+            "unique_id": ["a"] * 10 + ["b"] * 3 + ["c"] * 2,
+            "ds": list(range(10)) + list(range(3)) + list(range(2)),
+            "y": np.arange(15.0),
+        }
+    )
+    if engine == "polars":
+        series = pl.from_pandas(series)
+    ts = TimeSeries(freq=1, lags=[1], target_transforms=[Differences([1, 2])])
+    with pytest.raises(ValueError, match=r"'Differences' transformation: \['c'\]"):
+        ts.fit_transform(series, "unique_id", "ds", "y")
+
+
 # test predict
 class Lag1PlusOneModel:
     def predict(self, X):

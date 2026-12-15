@@ -1,3 +1,4 @@
+import pickle
 import warnings
 
 import numpy as np
@@ -339,6 +340,41 @@ def test_scaler(scaler, setup_series):
         np.tile(scaler.scaler_.stats_, (2, 1)),
     )
 
+
+
+@pytest.mark.parametrize("scaler", [
+    LocalStandardScaler(),
+    LocalMinMaxScaler(),
+    LocalRobustScaler(scale='iqr'),
+    LocalRobustScaler(scale='mad'),
+    LocalBoxCox(),
+])
+def test_scaler_pickle(scaler, setup_series):
+    _, _, _, _, ga = setup_series
+    unfitted = pickle.loads(pickle.dumps(scaler))
+    transformed = scaler.fit_transform(ga)
+    np.testing.assert_allclose(unfitted.fit_transform(ga).data, transformed.data)
+    loaded = pickle.loads(pickle.dumps(scaler))
+    np.testing.assert_allclose(loaded.update(ga).data, transformed.data)
+    np.testing.assert_allclose(loaded.inverse_transform(transformed).data, ga.data)
+
+
+@pytest.mark.parametrize("engine", ["pandas", "polars"])
+@pytest.mark.parametrize("scaler", [LocalRobustScaler(scale='mad'), LocalBoxCox()])
+def test_mlforecast_with_scaler_pickle(scaler, engine):
+    series = generate_daily_series(3, min_length=40, max_length=60, engine=engine)
+    fcst = MLForecast(
+        models=[LinearRegression()],
+        freq='D' if engine == 'pandas' else '1d',
+        lags=[1, 2],
+        target_transforms=[scaler],
+    ).fit(series)
+    loaded = pickle.loads(pickle.dumps(fcst))
+    expected = fcst.predict(5)
+    actual = loaded.predict(5)
+    if engine == 'polars':
+        expected, actual = expected.to_pandas(), actual.to_pandas()
+    pd.testing.assert_frame_equal(actual, expected)
 
 @pytest.fixture
 def mlforecast_setup():

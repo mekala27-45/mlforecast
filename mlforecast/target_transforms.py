@@ -14,6 +14,7 @@ __all__ = [
 
 import abc
 import copy
+import functools
 from typing import Callable, Iterable, List, Optional, Sequence, TypeVar
 
 import coreforecast.scalers as core_scalers
@@ -487,15 +488,16 @@ class LocalRobustScaler(_BaseLocalScaler):
     """
 
     def __init__(self, scale: str):
-        self.scaler_factory = lambda: core_scalers.LocalRobustScaler(scale)
+        # a partial instead of a lambda, so that the transform can be pickled
+        self.scaler_factory = functools.partial(core_scalers.LocalRobustScaler, scale)
 
 
 class LocalBoxCox(_BaseLocalScaler):
     """Finds the optimum lambda for each serie and applies the Box-Cox transformation"""
 
     def __init__(self):
-        self.scaler_factory = lambda: core_scalers.LocalBoxCoxScaler(
-            method="loglik", lower=0.0
+        self.scaler_factory = functools.partial(
+            core_scalers.LocalBoxCoxScaler, method="loglik", lower=0.0
         )
 
 

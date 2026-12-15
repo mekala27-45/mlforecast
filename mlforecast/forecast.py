@@ -2,6 +2,7 @@ __all__ = ["MLForecast"]
 
 
 import copy
+import numbers
 import warnings
 import re
 from pathlib import Path
@@ -99,6 +100,11 @@ _REFIT_FIX_H = (
     "pass PredictionIntervals(h=h) to the `prediction_intervals` "
     "argument when refitting the model"
 )
+
+
+def _check_positive_h(h: int) -> None:
+    if isinstance(h, bool) or not isinstance(h, numbers.Integral) or h < 1:
+        raise ValueError("`h` must be a positive integer.")
 
 
 def _check_scores_horizon(cs_h: int, h: int, fix_h: str) -> None:
@@ -1774,6 +1780,7 @@ class MLForecast:
             pandas or polars DataFrame: Predictions for each serie and timestep, with one column per model.
         """
         self._check_fitted()
+        _check_positive_h(h)
         state = self._transfer_
         if level is not None and state is not None and state.result is None:
             raise ValueError(
@@ -1986,6 +1993,7 @@ class MLForecast:
         Returns:
             pandas or polars DataFrame: Predictions for each window with the series id, timestamp, last train date, target value and predictions from each model.
         """
+        _check_positive_h(h)
         _validate_no_null_times(df, time_col)
         # Run data validations once on full dataset if requested
         if validate_data:

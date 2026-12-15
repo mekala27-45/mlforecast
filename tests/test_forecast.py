@@ -3612,3 +3612,30 @@ def test_forecast_fitted_values_without_pooled_states():
     del fcst.ts._pooled_states
     with pytest.warns(UserWarning, match="on demand"):
         pd.testing.assert_frame_equal(fcst.forecast_fitted_values(h=2), expected)
+
+
+@pytest.mark.parametrize("h", [0, -1])
+def test_predict_non_positive_h(h):
+    df = generate_daily_series(2, min_length=50, max_length=60)
+    fcst = MLForecast(models=[LinearRegression()], freq="D", lags=[1])
+    fcst.fit(df)
+    with pytest.raises(ValueError, match="`h` must be a positive integer"):
+        fcst.predict(h)
+
+
+@pytest.mark.parametrize("h", [0, -1])
+def test_cross_validation_non_positive_h(h):
+    df = generate_daily_series(2, min_length=50, max_length=60)
+    fcst = MLForecast(models=[LinearRegression()], freq="D", lags=[1])
+    with pytest.raises(ValueError, match="`h` must be a positive integer"):
+        fcst.cross_validation(df, n_windows=2, h=h)
+    # the check runs before any model is trained
+    assert not hasattr(fcst, "models_")
+
+
+def test_predict_numpy_integer_h():
+    df = generate_daily_series(2, min_length=50, max_length=60)
+    fcst = MLForecast(models=[LinearRegression()], freq="D", lags=[1])
+    fcst.fit(df)
+    preds = fcst.predict(np.int64(3))
+    assert preds.shape[0] == 2 * 3

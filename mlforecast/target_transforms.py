@@ -499,6 +499,11 @@ class LocalBoxCox(_BaseLocalScaler):
         )
 
 
+def _first_column(transformed) -> np.ndarray:
+    # transformers configured with `set_output` can return a DataFrame
+    return np.asarray(transformed)[:, 0]
+
+
 class GlobalSklearnTransformer(BaseTargetTransform):
     """Applies the same scikit-learn transformer to all series."""
 
@@ -514,7 +519,7 @@ class GlobalSklearnTransformer(BaseTargetTransform):
         df = ufp.copy_if_pandas(df, deep=False)
         self.transformer_ = clone(self.transformer)
         transformed = self.transformer_.fit_transform(df[[self.target_col]].to_numpy())
-        return ufp.assign_columns(df, self.target_col, transformed[:, 0])
+        return ufp.assign_columns(df, self.target_col, _first_column(transformed))
 
     def inverse_transform(self, df: DataFrame) -> DataFrame:
         df = ufp.copy_if_pandas(df, deep=False)
@@ -532,7 +537,7 @@ class GlobalSklearnTransformer(BaseTargetTransform):
     def update(self, df: DataFrame) -> DataFrame:
         df = ufp.copy_if_pandas(df, deep=False)
         transformed = self.transformer_.transform(df[[self.target_col]].to_numpy())
-        return ufp.assign_columns(df, self.target_col, transformed[:, 0])
+        return ufp.assign_columns(df, self.target_col, _first_column(transformed))
 
     @staticmethod
     def stack(

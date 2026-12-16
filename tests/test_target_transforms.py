@@ -491,3 +491,58 @@ def test_autoseasonality_and_differences_validation():
     with pytest.raises(ValueError) as exc_info:
         sc_exact.fit_transform(ga_one_short)
     assert "requires at least 5 observations" in str(exc_info.value)
+
+
+def _global_sklearn_forecast(transformer, engine):
+    series = generate_daily_series(3, min_length=40, max_length=60, engine=engine)
+    if engine == "pandas":
+        freq = "D"
+        train = series.groupby("unique_id", observed=True).head(-2)
+        new = series.drop(train.index)
+    else:
+        import polars as pl
+
+        freq = "1d"
+        idx = pl.int_range(pl.len()).over("unique_id")
+        size = pl.len().over("unique_id")
+        train = series.filter(idx < size - 2)
+        new = series.filter(idx >= size - 2)
+    fcst = MLForecast(
+        models=[LinearRegression()],
+        freq=freq,
+        lags=[1, 2],
+        target_transforms=[GlobalSklearnTransformer(transformer)],
+    )
+    fcst.fit(train, fitted=True)
+    fitted = fcst.forecast_fitted_values()
+    fcst.update(new)
+    preds = fcst.predict(3)
+    if engine != "pandas":
+        fitted = fitted.to_pandas()
+        preds = preds.to_pandas()
+    return fitted, preds
+
+
+@pytest.mark.parametrize("engine", ["pandas", "polars"])
+def test_global_sklearn_transformer_set_output(engine):
+    from sklearn.preprocessing import StandardScaler
+
+    expected = _global_sklearn_forecast(StandardScaler(), engine)
+    transformer = StandardScaler().set_output(transform="pandas")
+    fitted, preds = _global_sklearn_forecast(transformer, engine)
+    pd.testing.assert_frame_equal(fitted, expected[0])
+    pd.testing.assert_frame_equal(preds, expected[1])
+
+
+def test_global_sklearn_transformer_transform_output_config():
+    import sklearn
+    from sklearn.preprocessing import FunctionTransformer
+
+    transformer = FunctionTransformer(
+        func=np.log1p, inverse_func=np.expm1, feature_names_out="one-to-one"
+    )
+    expected = _global_sklearn_forecast(transformer, "pandas")
+    with sklearn.config_context(transform_output="pandas"):
+        fitted, preds = _global_sklearn_forecast(transformer, "pandas")
+    pd.testing.assert_frame_equal(fitted, expected[0])
+    pd.testing.assert_frame_equal(preds, expected[1])

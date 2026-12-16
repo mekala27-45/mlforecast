@@ -1328,6 +1328,10 @@ class MLForecast:
         Returns:
             MLForecast: Forecast object with series values and trained models.
         """
+        # the in-sample values of an earlier fit do not belong to the new models
+        for attr in ("fcst_fitted_values_", "_fitted_train_df_"):
+            if hasattr(self, attr):
+                delattr(self, attr)
         if fitted and self.ts.target_transforms is not None:
             for tfm in self.ts.target_transforms:
                 if hasattr(tfm, "store_fitted"):
@@ -1422,8 +1426,6 @@ class MLForecast:
                 )
                 fitted_values = ufp.drop_index_if_pandas(fitted_values)
                 self.fcst_fitted_values_ = fitted_values
-                if hasattr(self, "_fitted_train_df_"):
-                    delattr(self, "_fitted_train_df_")
         else:
             # Standard recursive path (unchanged)
             prep = self.preprocess(
@@ -1467,8 +1469,6 @@ class MLForecast:
                 self.fcst_fitted_values_ = fitted_values
                 if cache_train_df:
                     self._fitted_train_df_ = ufp.copy_if_pandas(df, deep=True)
-                elif hasattr(self, "_fitted_train_df_"):
-                    delattr(self, "_fitted_train_df_")
         return self
 
     def forecast_fitted_values(

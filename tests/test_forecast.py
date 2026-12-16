@@ -346,6 +346,29 @@ def test_recursive_forecast_fitted_values_on_demand_h_requires_train_df_without_
         fcst.forecast_fitted_values(h=3)
 
 
+@pytest.mark.parametrize("max_horizon", [None, 2])
+def test_forecast_fitted_values_cleared_by_fit_without_fitted(max_horizon):
+    first = generate_daily_series(2, min_length=40, max_length=40, seed=0)
+    second = generate_daily_series(3, min_length=40, max_length=40, seed=1)
+    fcst = MLForecast(models=LinearRegression(), freq="D", lags=[1, 7])
+    fcst.fit(first, fitted=True)
+    fcst.fit(second, max_horizon=max_horizon)
+
+    assert not hasattr(fcst, "_fitted_train_df_")
+    with pytest.raises(Exception, match="using `fitted=True`"):
+        fcst.forecast_fitted_values()
+
+
+def test_forecast_fitted_values_cleared_by_cross_validation():
+    df = generate_daily_series(2, min_length=40, max_length=40)
+    fcst = MLForecast(models=LinearRegression(), freq="D", lags=[1, 7])
+    fcst.fit(df, fitted=True)
+    fcst.cross_validation(df, n_windows=2, h=3)
+
+    with pytest.raises(Exception, match="using `fitted=True`"):
+        fcst.forecast_fitted_values()
+
+
 def test_direct_forecast_fitted_values_h_filter():
     df = generate_daily_series(2, min_length=40, max_length=40)
     fcst = MLForecast(

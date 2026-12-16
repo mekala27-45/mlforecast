@@ -19,6 +19,8 @@ from utilsforecast.feature_engineering import fourier, time_features
 from utilsforecast.processing import match_if_categorical
 
 from mlforecast import MLForecast
+from mlforecast.conformal_prediction import compute_conformity_scores
+from mlforecast.hooks import Hook
 from mlforecast.lag_transforms import (
     ExpandingMean,
     ExponentiallyWeightedMean,
@@ -658,6 +660,49 @@ def test_cv_weight_col(refit):
     assert result_skewed.shape[0] == 2 * 2 * 7
     # Predictions should differ when weights change, proving weights are used
     assert not np.allclose(result_uniform["lr"].values, result_skewed["lr"].values)
+
+
+class _FitModelInputs(Hook):
+    def __init__(self):
+        self.calls = []
+
+    def on_start(self, stage, fcst, **kwargs):  # noqa: ARG002
+        if stage == "fit_model":
+            self.calls.append(
+                (list(kwargs["X"].columns), "sample_weight" in kwargs["fit_kwargs"])
+            )
+
+
+@pytest.mark.parametrize("max_horizon", [None, 2])
+def test_prediction_intervals_calibrate_with_weight_col(max_horizon):
+    series = generate_daily_series(3, min_length=60, max_length=60)
+    series["weight"] = np.random.default_rng(0).uniform(0.5, 2.0, len(series))
+    hook = _FitModelInputs()
+    fcst = MLForecast(models=LinearRegression(), freq="D", lags=[1, 2], hooks=[hook])
+    intervals = PredictionIntervals(n_windows=2, h=2)
+    fcst.fit(
+        series,
+        weight_col="weight",
+        max_horizon=max_horizon,
+        prediction_intervals=intervals,
+    )
+    # the calibration models are trained like the final ones: with the
+    # weights as sample weights and not as a feature
+    assert hook.calls
+    for cols, weighted in hook.calls:
+        assert cols == ["lag1", "lag2"]
+        assert weighted
+
+    cv = MLForecast(models=LinearRegression(), freq="D", lags=[1, 2]).cross_validation(
+        series,
+        n_windows=intervals.n_windows,
+        h=intervals.h,
+        refit=False,
+        weight_col="weight",
+        max_horizon=max_horizon,
+    )
+    expected = compute_conformity_scores(cv, ["LinearRegression"], "y")
+    pd.testing.assert_frame_equal(fcst._calibration_.scores, expected)
 
 
 @pytest.mark.parametrize("max_horizon", [None, 2])

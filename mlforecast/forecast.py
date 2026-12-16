@@ -854,6 +854,7 @@ class MLForecast:
         n_windows: int = 2,
         h: int = 1,
         as_numpy: bool = False,
+        weight_col: Optional[str] = None,
         *,
         non_feature_cols: Optional[List[str]] = None,
     ) -> DFType:
@@ -896,6 +897,7 @@ class MLForecast:
             horizon_feature_templates=horizon_feature_templates,
             prediction_intervals=None,
             as_numpy=as_numpy,
+            weight_col=weight_col,
         )
         return compute_conformity_scores(
             cv_results, list(self.models.keys()), target_col
@@ -1351,6 +1353,7 @@ class MLForecast:
                 n_windows=prediction_intervals.n_windows,
                 h=prediction_intervals.h,
                 as_numpy=as_numpy,
+                weight_col=weight_col,
             )
             source_scales = _raw_series_scales(
                 df=df,

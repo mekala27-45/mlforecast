@@ -51,7 +51,7 @@ from .data_validation import _index_to_series, _validate_no_null_times
 from .date_features import _DUMMY_ALIASES, CalendarFeature
 from .grouped_array import GroupedArray, _gather_idxs
 from .hooks import _SpanResult
-from .lag_transforms import Lag, _BaseLagTransform
+from .lag_transforms import Lag, _BaseLagTransform, _unseeded_groups
 from .pooled import (
     PooledState,
     base_channels,
@@ -735,6 +735,13 @@ class TimeSeries:
         existing_counts = counts[existing]
         stored_lens = np.zeros(counts.size, dtype=np.int64)
         stored_lens[existing] = np.diff(prev_ga.indptr)
+        # series whose accumulator hasn't taken a value yet, which update can't
+        # start, in the updated id order
+        unseeded = []
+        for core in cores:
+            mask = np.zeros(counts.size, dtype=bool)
+            mask[np.flatnonzero(existing)[_unseeded_groups(core, prev_ga)]] = True
+            unseeded.append(mask)
         # advance the pre-existing series first, while stats_ still has one row
         # per group of prev_ga
         if existing_counts.size and existing_counts.max() > 0:
@@ -768,19 +775,20 @@ class TimeSeries:
                     # some transforms rebind stats_ instead of updating in place
                     core.stats_[done] = kept
         # a fit over at most ``lag`` values consumes none of them, and
-        # coreforecast leaves stats_ uninitialized until it consumes one, so
-        # those series (and every new one) take their state from a transform
-        # over their whole history, which is what a fit would have produced. The
-        # trim keeps every serie it touches longer than the lag, so a short one
-        # is always a serie we still hold in full.
-        for core in cores:
+        # coreforecast leaves stats_ uninitialized until it consumes one that
+        # isn't NaN, so those series (and every new one) take their state from a
+        # transform over their whole history, which is what a fit would have
+        # produced. The trim keeps every serie it touches longer than the lag,
+        # so a short one is always a serie we still hold in full, and a longer
+        # one only lost NaNs that the transform skips.
+        for core, core_unseeded in zip(cores, unseeded):
             if new_groups.any():
                 stats = np.empty(
                     (counts.size, *core.stats_.shape[1:]), dtype=core.stats_.dtype
                 )
                 stats[existing] = core.stats_
                 core.stats_ = stats
-            fresh = stored_lens <= core.lag
+            fresh = (stored_lens <= core.lag) | core_unseeded
             if not fresh.any():
                 continue
             # self.ga already holds the appended values

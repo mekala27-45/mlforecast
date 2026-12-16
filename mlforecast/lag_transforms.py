@@ -49,6 +49,25 @@ def _configured_lag_samples(tfm) -> int:
     return core.lag
 
 
+def _unseeded_groups(core, ga) -> np.ndarray:
+    """Groups of ``ga`` whose accumulator hasn't taken a value yet.
+
+    coreforecast's update can't start an accumulator, so the state of a serie
+    whose lagged history had no value (it's no longer than the lag, or only
+    NaNs come before it, e.g. after Differences) would stay NaN for good. A NaN
+    after the first value also leaves a NaN state, which a transform over the
+    history keeps too, so those aren't returned.
+    """
+    stats = core.stats_
+    unset = np.flatnonzero(np.isnan(stats.reshape(stats.shape[0], -1)).all(1))
+    if not unset.size:
+        return unset
+    starts = ga.indptr[:-1][unset]
+    consumed = np.maximum(np.diff(ga.indptr)[unset] - core.lag, 0)
+    keep = [np.isnan(ga.data[s : s + n]).all() for s, n in zip(starts, consumed)]
+    return unset[np.array(keep, dtype=bool)]
+
+
 def _normalize_columns(columns):
     if columns is None:
         return None
@@ -223,7 +242,27 @@ class _BaseLagTransform(BaseEstimator):
         return self._core_tfm.transform(ga)
 
     def update(self, ga: CoreGroupedArray) -> np.ndarray:
-        return self._core_tfm.update(ga)
+        core = self._core_tfm
+        if getattr(core, "stats_", None) is None:
+            return core.update(ga)
+        unset = _unseeded_groups(core, ga)
+        out = core.update(ga)
+        if not unset.size:
+            return out
+        # these take the last value and the state of a transform over their
+        # history, as a fit would. Each group gets one more slot for the value
+        # being computed; the lag keeps its NaN out of the result.
+        groups = [ga.data[ga.indptr[i] : ga.indptr[i + 1]] for i in unset]
+        sizes = np.array([g.size + 1 for g in groups])
+        data = np.full(sizes.sum(), np.nan, dtype=ga.data.dtype)
+        indptr = np.append(0, sizes.cumsum()).astype(ga.indptr.dtype)
+        for start, group in zip(indptr[:-1], groups):
+            data[start : start + group.size] = group
+        primed = copy.deepcopy(core)
+        values = primed.transform(CoreGroupedArray(data, indptr))[indptr[1:] - 1]
+        core.stats_[unset] = primed.stats_
+        out[unset] = values
+        return out
 
     def take(self, idxs: np.ndarray) -> "_BaseLagTransform":
         out = copy.deepcopy(self)

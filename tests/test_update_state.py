@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import polars as pl
 import pytest
+from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import LinearRegression
 
 from mlforecast import MLForecast
@@ -473,3 +474,110 @@ def test_target_transform_partial_update_rolls_back(
             expected_preds.to_pandas(),
         )
     pd.testing.assert_frame_equal(actual_preds, expected_preds)
+
+
+# A serie whose lagged history has no value yet (it's no longer than the lag, or
+# only NaNs come before it, e.g. after Differences) hasn't started its
+# accumulator, and coreforecast's update can't start one (issue #860).
+SHORT_HISTORY_LAG_TFMS = {
+    1: [
+        ExpandingMean(),
+        ExpandingStd(),
+        ExpandingMin(),
+        ExpandingMax(),
+        ExponentiallyWeightedMean(alpha=0.3),
+        Combine(ExpandingMean(), RollingMean(window_size=2), operator.add),
+    ],
+    2: [ExpandingMean(), Offset(ExpandingMax(), 1)],
+}
+
+
+def _short_history_fcst(engine, target_transforms=None):
+    return MLForecast(
+        models={"m": DummyRegressor(strategy="constant", constant=0.0)},
+        freq=ENGINE_FREQ[engine],
+        lags=[1],
+        lag_transforms=copy.deepcopy(SHORT_HISTORY_LAG_TFMS),
+        target_transforms=copy.deepcopy(target_transforms),
+    )
+
+
+def _assert_predict_matches_preprocess(fcst, hist, engine, target_transforms, h=3):
+    feats = _features(fcst, h)
+    preds = fcst.predict(h)
+    if engine == "polars":
+        preds = preds.to_pandas()
+    # the forecasts as observations give the features a fit would compute
+    full = pd.concat([hist, preds.rename(columns={"m": "y"})])
+    full = full.sort_values(["unique_id", "ds"])
+    prep = _short_history_fcst(engine, target_transforms).preprocess(
+        pl.from_pandas(full) if engine == "polars" else full,
+        static_features=[],
+        dropna=False,
+    )
+    if engine == "polars":
+        prep = prep.to_pandas()
+    expected = preds[["unique_id", "ds"]].merge(prep, on=["unique_id", "ds"])
+    # the features come step by step, all the series in each step
+    step = expected.groupby("unique_id").cumcount()
+    expected = expected.assign(step=step).sort_values(["step", "unique_id"])
+    expected = expected[feats.columns].reset_index(drop=True)
+    # every serie has a value at lag 1 from the first step
+    assert expected["expanding_mean_lag1"].notna().all()
+    pd.testing.assert_frame_equal(
+        feats.reset_index(drop=True), expected, check_dtype=False
+    )
+
+
+@pytest.mark.parametrize("engine", ["pandas", "polars"])
+@pytest.mark.parametrize(
+    "lengths, target_transforms",
+    [
+        ({"a": 20, "b": 1, "c": 2}, None),
+        ({"a": 20, "b": 2, "c": 3}, [Differences([1])]),
+        ({"a": 20, "b": 3, "c": 4}, [Differences([2])]),
+    ],
+)
+def test_predict_from_a_history_without_lagged_values(
+    engine, lengths, target_transforms
+):
+    hist = _series(lengths)
+    fcst = _short_history_fcst(engine, target_transforms)
+    fcst.fit(pl.from_pandas(hist) if engine == "polars" else hist, static_features=[])
+    _assert_predict_matches_preprocess(fcst, hist, engine, target_transforms)
+
+
+@pytest.mark.parametrize("engine", ["pandas", "polars"])
+def test_update_of_series_with_only_nans_before_the_lag(engine):
+    """The Differences NaN comes first, so the fold over it can't start."""
+    full = _series({"a": 20, "b": 20})
+    tfms = [Differences([1])]
+    is_short = full["unique_id"].eq("b") & full["ds"].gt(START + pd.offsets.Day())
+    hist = full[~is_short]
+    fcst = _short_history_fcst(engine, tfms)
+    fcst.fit(pl.from_pandas(hist) if engine == "polars" else hist, static_features=[])
+    _update(fcst, full[is_short], engine)
+    _assert_predict_matches_preprocess(fcst, full, engine, tfms)
+
+
+@pytest.mark.parametrize("tfm", [ExpandingMean(), ExponentiallyWeightedMean(alpha=0.5)])
+def test_single_row_history_predicts_like_fit(tfm):
+    df = pd.DataFrame(
+        {
+            "unique_id": "a",
+            "ds": pd.date_range(START, periods=6, freq=FREQ),
+            "y": np.arange(6.0) + 1,
+        }
+    )
+    fcst = MLForecast(
+        models=LinearRegression(),
+        freq=FREQ,
+        lags=[1],
+        lag_transforms={1: [tfm]},
+    )
+    fcst.fit(df, fitted=True)
+    # y is a line, which the model learns exactly
+    fitted = fcst.forecast_fitted_values(h=2)
+    np.testing.assert_allclose(fitted["LinearRegression"], fitted["y"])
+    preds = fcst.transfer(df.iloc[:1]).predict(1)
+    np.testing.assert_allclose(preds["LinearRegression"], [2.0])

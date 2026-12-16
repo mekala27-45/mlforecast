@@ -1138,6 +1138,20 @@ def test_save_load():
     pd.testing.assert_frame_equal(preds, preds2)
 
 
+@pytest.mark.parametrize("max_horizon", [None, 3])
+def test_loaded_forecaster_can_be_refit(max_horizon, tmp_path):
+    series = generate_daily_series(3, min_length=30, max_length=50)
+    fcst = MLForecast(models=LinearRegression(), freq="D", lags=[1, 2])
+    fcst.fit(series, max_horizon=max_horizon)
+    preds = fcst.predict(3)
+    fcst.save(tmp_path)
+    loaded = MLForecast.load(tmp_path)
+    loaded.fit(series, max_horizon=max_horizon)
+    pd.testing.assert_frame_equal(loaded.predict(3), preds)
+    cv = loaded.cross_validation(series, n_windows=2, h=3, max_horizon=max_horizon)
+    assert cv.shape[0] == 2 * 3 * 3
+
+
 def test_direct_approach_partial_x_df_raises():
     series = generate_daily_series(5)
     h = 5

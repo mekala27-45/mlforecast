@@ -2223,9 +2223,15 @@ class MLForecast:
                 f"{path} was saved by an older version of mlforecast. Refit the "
                 "model and save it again."
             )
+        # `fit` clones `models`, but a direct forecaster saved one fitted model
+        # per horizon, so take one of them as the estimator to clone
+        templates = {
+            name: next(iter(model.values())) if isinstance(model, dict) else model
+            for name, model in models.items()
+        }
         return MLForecast._from_ts(
             ts,
-            models=models,
+            models=templates,
             models_=models,
             prediction_intervals=intervals["settings"],
             calibration=intervals["calibration"],

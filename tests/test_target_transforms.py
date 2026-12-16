@@ -491,3 +491,18 @@ def test_autoseasonality_and_differences_validation():
     with pytest.raises(ValueError) as exc_info:
         sc_exact.fit_transform(ga_one_short)
     assert "requires at least 5 observations" in str(exc_info.value)
+
+
+def test_local_robust_scaler_defaults_to_iqr(setup_series):
+    _, _, _, _, ga = setup_series
+    default = LocalRobustScaler().fit_transform(ga).data
+    iqr = LocalRobustScaler(scale="iqr").fit_transform(ga).data
+    mad = LocalRobustScaler(scale="mad").fit_transform(ga).data
+    np.testing.assert_allclose(default, iqr)
+    assert not np.allclose(default, mad)
+
+
+@pytest.mark.parametrize("scale", ["IQR", "std", ""])
+def test_local_robust_scaler_rejects_unknown_scale(scale):
+    with pytest.raises(ValueError, match="scale must be 'iqr' or 'mad'"):
+        LocalRobustScaler(scale=scale)

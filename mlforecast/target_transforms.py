@@ -486,7 +486,10 @@ class LocalRobustScaler(_BaseLocalScaler):
             Defaults to 'iqr'.
     """
 
-    def __init__(self, scale: str):
+    def __init__(self, scale: str = "iqr"):
+        # coreforecast takes any other value as 'mad'
+        if scale not in ("iqr", "mad"):
+            raise ValueError(f"scale must be 'iqr' or 'mad', got {scale!r}.")
         self.scaler_factory = lambda: core_scalers.LocalRobustScaler(scale)
 
 
